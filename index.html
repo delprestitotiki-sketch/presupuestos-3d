@@ -272,6 +272,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .empty { margin-top: 10px; padding: 14px 16px; border: 1px dashed var(--line); border-radius: var(--r-lg); color: var(--mute); font-size: 14px; }
 .tag.warn { background: var(--accent-soft); color: var(--accent-text); }
 .tag.info { background: var(--field); color: var(--ink); border: 1px solid var(--line); }
+.reg { margin-top: 4px; }
+.ev-list { display: grid; gap: 6px; margin: 8px 0; }
+.ev { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.ev input, .ev select { height: 32px; font-size: 13.5px; }
+.ev input[type="date"] { width: 150px; flex: none; }
+.ev input[type="number"] { width: 100px; flex: none; }
+.ev input[type="text"] { flex: 1 1 140px; min-width: 0; }
+.ev-text { font-size: 13.5px; font-weight: 600; color: var(--ink); min-width: 120px; }
+.ev-add { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 6px 0 8px; }
+.ev-add input, .ev-add select { height: 34px; font-size: 13.5px; }
 .addform { margin-top: 14px; padding: 14px; display: grid; gap: 12px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .addform input, .addform select { background: var(--surface); }
 .addbox { margin-top: 16px; }
@@ -446,7 +456,7 @@ a.sp-name:hover { text-decoration: underline; text-underline-offset: 3px; }
           <label class="field span"><span>Contacto del cliente</span><textarea id="clientContact" data-s="clientContact" rows="2" style="min-height:64px" placeholder="Correo, teléfono, dirección"></textarea></label>
         </div>
         <div class="grid" style="margin-top:14px">
-          <label class="field"><span>N.º de presupuesto</span><input type="text" id="number" data-s="number"></label>
+          <label class="field"><span>N.º de presupuesto <span class="tag info" id="ver-tag" hidden></span></span><input type="text" id="number" data-s="number"></label>
           <label class="field"><span>Fecha</span><input type="date" id="date" data-s="date"></label>
           <label class="field"><span>Validez</span><div class="inp"><input type="number" inputmode="numeric" min="0" step="1" id="validity" data-s="validity"><i>días</i></div></label>
         </div>
@@ -598,7 +608,7 @@ a.sp-name:hover { text-decoration: underline; text-underline-offset: 3px; }
       <h2 id="h-espera">Presupuestos en espera</h2>
       <p class="sub">Los que enviaste y todavía no sabes si se concretan. Guárdalos desde la calculadora con "Guardar en espera".</p>
       <div class="items" id="quotes"></div>
-      <details class="changes" id="quotes-hist-box" hidden><summary>Historial de aceptados y rechazados</summary><div class="items" id="quotes-hist"></div></details>
+      <details class="changes" id="quotes-hist-box" hidden><summary>Historial: aceptados, rechazados y versiones anteriores</summary><div class="items" id="quotes-hist"></div></details>
       <p class="status" id="quote-msg" role="status" aria-live="polite"></p>
     </section>
 
@@ -621,6 +631,8 @@ a.sp-name:hover { text-decoration: underline; text-underline-offset: 3px; }
           <div><button class="btn sm" type="button" id="nj-add">Agregar trabajo</button></div>
         </div>
       </details>
+      <div class="item-actions"><button class="btn ghost sm" type="button" id="jobs-csv">Descargar registro (planilla)</button></div>
+      <p class="status" id="jobs-msg" role="status" aria-live="polite"></p>
     </section>
 
     <section class="panel" id="sec-fil" aria-labelledby="h-fil">
@@ -1207,7 +1219,7 @@ function buildPdf(JsPDF, s, t, logo) {
   font('bold', 8.5); color(ACC);
   put('PRESUPUESTO', R, y + 3, { align: 'right' });
   font('bold', 18); color(INK);
-  put(s.number || '', R, y + 11, { align: 'right' });
+  put((s.number || '') + (Math.round(num(s.version)) > 1 ? '  v' + Math.round(num(s.version)) : ''), R, y + 11, { align: 'right' });
   font('normal', 9); color(MUTE);
   put('Fecha   ' + fmtDate(s.date), R, y + 18, { align: 'right' });
   const vu = num(s.validity) > 0 ? validUntil(s.date, s.validity) : '';
@@ -1370,7 +1382,7 @@ const SHOP_SEED = null;
       printerBrand: 'Bambu Lab', printerModel: 'bl-p1s', printerPrice: 639, watts: 130, life: 5000, maint: 25,
       overrides: {},
       bizName: 'Mi taller 3D', bizContact: '', logo: null,
-      client: '', clientContact: '', project: '', number: nextNumber(''), date: today(), validity: 15,
+      client: '', clientContact: '', project: '', number: nextNumber(''), version: 1, prevQuoteId: '', date: today(), validity: 15,
       notes: 'Pago: 50% de anticipo y 50% contra entrega.\nPlazo de entrega estimado: 5 días hábiles.\nLos precios pueden cambiar si se modifica el diseño o el material.',
       materials: [{ id: uid(), name: 'Filamento propio', price: 950 }],
       lines: exampleLines(),
@@ -1463,10 +1475,13 @@ const SHOP_SEED = null;
       else el.value = state[k] == null ? '' : state[k];
     });
     $('#usdRate').value = state.rates[state.currency] == null ? '' : state.rates[state.currency];
+    const v = Math.round(num(state.version)) || 1, vt = $('#ver-tag');
+    vt.hidden = v < 2; vt.textContent = 'Versión ' + v;
   }
   $$('[data-s]').forEach(function (el) {
     const h = function () {
       state[el.dataset.s] = el.type === 'checkbox' ? el.checked : el.value;
+      if (el.id === 'number') { state.version = 1; state.prevQuoteId = ''; $('#ver-tag').hidden = true; }
       if (el.id === 'currency') { $('#usdRate').value = state.rates[state.currency] == null ? '' : state.rates[state.currency]; renderLines(); }
       update();
       if ((el.id === 'currency' || el.id === 'lowStock') && !$('#view-negocio').hidden) renderBiz();
@@ -1865,7 +1880,7 @@ const SHOP_SEED = null;
     }
     clearTimeout(armTimer); armed = false; btnNew.textContent = 'Nuevo presupuesto';
     state.client = ''; state.clientContact = ''; state.project = '';
-    state.number = nextNumber(state.number); state.date = today();
+    state.number = freshNumber(); state.version = 1; state.prevQuoteId = ''; state.date = today();
     state.lines = [blankLine()];
     syncFields(); renderLines(); update(); setStatus('');
   });
@@ -1882,7 +1897,7 @@ const SHOP_SEED = null;
   function cleanName(s) { return String(s || '').replace(/[^\wÀ-ſ\- ]+/g, '').trim().replace(/\s+/g, '-'); }
   function fileName(src) {
     src = src || state;
-    const parts = ['Presupuesto', cleanName(src.number), cleanName(src.client)].filter(Boolean);
+    const parts = ['Presupuesto', cleanName(src.number), Math.round(num(src.version)) > 1 ? 'v' + Math.round(num(src.version)) : '', cleanName(src.client)].filter(Boolean);
     return parts.join('-') + '.pdf';
   }
 
@@ -1942,18 +1957,20 @@ const SHOP_SEED = null;
     say = say || setStatus;
     const buf = makePdf(src, say);
     if (!buf) return;
-    if (await saveFile(fileName(src), buf, 'application/pdf', say)) say(IN_CLAUDE ? 'PDF listo.' : 'PDF descargado.', 'ok');
+    if (await saveFile(fileName(src), buf, 'application/pdf', say)) { say(IN_CLAUDE ? 'PDF listo.' : 'PDF descargado.', 'ok'); return true; }
+    return false;
   }
 
   async function sharePdf(src, say) {
     src = src && src.lines ? src : state;
     say = say || setStatus;
     const buf = makePdf(src, say);
-    if (!buf) return;
+    if (!buf) return false;
     const file = new File([buf], fileName(src), { type: 'application/pdf' });
     try {
-      await navigator.share({ files: [file], title: 'Presupuesto ' + (src.number || '') });
+      await navigator.share({ files: [file], title: 'Presupuesto ' + (src.number || '') + (Math.round(num(src.version)) > 1 ? ' v' + Math.round(num(src.version)) : '') });
       say('PDF compartido.', 'ok');
+      return true;
     } catch (e) {
       if (e && e.name === 'AbortError') say('');
       else say('No se pudo compartir. Usa Descargar PDF.', 'err');
@@ -1964,8 +1981,8 @@ const SHOP_SEED = null;
   try {
     canShareFiles = !IN_CLAUDE && !!navigator.canShare && navigator.canShare({ files: [new File(['%PDF'], 'prueba.pdf', { type: 'application/pdf' })] });
   } catch (e) { canShareFiles = false; }
-  $$('[data-act="pdf"]').forEach(function (b) { b.addEventListener('click', function () { exportPdf(); }); });
-  $$('[data-act="share"]').forEach(function (b) { b.hidden = !canShareFiles; b.addEventListener('click', function () { sharePdf(); }); });
+  $$('[data-act="pdf"]').forEach(function (b) { b.addEventListener('click', function () { calcPdf(exportPdf); }); });
+  $$('[data-act="share"]').forEach(function (b) { b.hidden = !canShareFiles; b.addEventListener('click', function () { calcPdf(sharePdf); }); });
   $$('[data-act="save-quote"]').forEach(function (b) { b.addEventListener('click', saveQuote); });
 
   /* ---- Instalación como app ---- */
@@ -1996,7 +2013,7 @@ const SHOP_SEED = null;
   }
 
   /* ================= Tu negocio ================= */
-  const QUOTE_KEYS = ['client', 'clientContact', 'project', 'number', 'date', 'validity', 'notes', 'lines', 'currency', 'rates',
+  const QUOTE_KEYS = ['client', 'clientContact', 'project', 'number', 'version', 'date', 'validity', 'notes', 'lines', 'currency', 'rates',
     'kwh', 'laborRate', 'fail', 'margin', 'markup', 'discount', 'iva', 'shipping', 'round',
     'printerBrand', 'printerModel', 'printerPrice', 'watts', 'life', 'maint', 'overrides', 'materials'];
   const KEEP_GLOBAL = ['rates', 'overrides', 'materials'];
@@ -2070,18 +2087,89 @@ const SHOP_SEED = null;
     return o;
   }
 
-  function saveQuote() {
+  /* ---- Versiones: cada presupuesto tiene número y versión; nunca hay dos PDF distintos con el mismo número y versión ---- */
+  function qv(q) { return Math.max(1, Math.round(num(q && q.snap && q.snap.version)) || 1); }
+  function quoteLabel(q) { const s = (q && q.snap) || {}; return (s.number || '') + (qv(q) > 1 ? ' v' + qv(q) : ''); }
+  function sameNumber(n) { return state.quotes.filter(function (q) { return n && q.snap && q.snap.number === n; }); }
+  function maxVersion(n) { return sameNumber(n).reduce(function (a, q) { return Math.max(a, qv(q)); }, 0); }
+  function quoteById(id) { return id ? state.quotes.find(function (q) { return q.id === id; }) || null : null; }
+  function sameSnap(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  /* Número nuevo que no repite ninguno ya guardado */
+  function freshNumber() {
+    let n = nextNumber(state.number);
+    const m = /^(.*-)(\d+)$/.exec(n);
+    if (!m) return n;
+    let k = Number(m[2]);
+    state.quotes.forEach(function (q) {
+      const x = /^(.*-)(\d+)$/.exec((q.snap && q.snap.number) || '');
+      if (x && x[1] === m[1]) k = Math.max(k, Number(x[2]) + 1);
+    });
+    return m[1] + pad(k);
+  }
+  function qlog(q, text) {
+    if (!Array.isArray(q.log)) q.log = [];
+    q.log.push({ at: nowIso(), text: text });
+  }
+
+  /* Guarda lo que está en la calculadora. Devuelve el presupuesto guardado. */
+  function saveQuote(e, quiet) {
+    const say = quiet ? function () {} : setStatus;
     const t = calcTotals(state);
-    const snap = snapshot();
-    const q = state.quotes.find(function (x) { return x.status === 'espera' && x.snap && x.snap.number === state.number; });
-    if (q) {
-      q.snap = snap; q.total = t.total; q.currency = state.currency; q.savedAt = nowIso();
-      setStatus('Actualizado en Presupuestos en espera.', 'ok');
-    } else {
-      state.quotes.unshift({ id: uid(), status: 'espera', savedAt: nowIso(), total: t.total, currency: state.currency, snap: snap });
-      setStatus('Guardado en Presupuestos en espera. Para empezar otro, toca "Nuevo presupuesto".', 'ok');
+    state.version = Math.max(1, Math.round(num(state.version)) || 1);
+    let snap = snapshot();
+    const same = state.quotes.find(function (x) { return x.snap && x.snap.number === state.number && qv(x) === state.version; });
+    if (same && sameSnap(same.snap, snap)) {
+      state.prevQuoteId = '';
+      say('Ya estaba guardado como ' + quoteLabel(same) + '.', 'ok');
+      flushSave(); updateWaitBadge(); renderBiz();
+      return same;
     }
+    if (same && same.status === 'espera' && !same.sentAt) {
+      /* Todavía no salió ningún PDF de esta versión: se actualiza */
+      same.snap = snap; same.total = t.total; same.currency = state.currency; same.savedAt = nowIso();
+      qlog(same, 'Actualizado antes de enviarlo');
+      state.prevQuoteId = '';
+      say('Actualizado ' + quoteLabel(same) + ' en Presupuestos en espera.', 'ok');
+      flushSave(); updateWaitBadge(); renderBiz();
+      return same;
+    }
+    /* De qué presupuesto viene: el que se eligió con "Nueva versión", o el mismo número ya enviado o decidido */
+    let prev = quoteById(state.prevQuoteId) || same || null;
+    if (!prev) {
+      const others = sameNumber(state.number);
+      const sameClient = others.filter(function (q) { return String(q.snap.client || '').trim().toLowerCase() === String(state.client || '').trim().toLowerCase(); });
+      if (sameClient.length) prev = sameClient.sort(function (a, b) { return qv(b) - qv(a); })[0];
+      else if (others.length) { state.number = freshNumber(); state.version = 1; } /* número repetido de otro cliente: se usa uno nuevo */
+    }
+    if (prev) state.version = Math.max(state.version, maxVersion(prev.snap.number) + 1);
+    if (prev) state.number = prev.snap.number;
+    snap = snapshot();
+    const q = { id: uid(), status: 'espera', savedAt: nowIso(), total: t.total, currency: state.currency, snap: snap, prevId: prev ? prev.id : '', log: [] };
+    qlog(q, state.version > 1 ? 'Guardada la versión ' + state.version : 'Guardado');
+    state.quotes.unshift(q);
+    if (prev) {
+      prev.replacedBy = q.id;
+      if (prev.status === 'espera') { prev.status = 'reemplazado'; prev.replacedAt = nowIso(); }
+      qlog(prev, 'Reemplazado por la versión ' + state.version);
+    }
+    state.prevQuoteId = '';
+    syncFields();
+    if (prev) say('Guardado como ' + quoteLabel(q) + '. La versión ' + qv(prev) + ' quedó en el historial' + (prev.status === 'aceptado' ? '; cuando marques esta como aceptada, se actualiza el trabajo.' : ' como reemplazada.'), 'ok');
+    else say('Guardado en Presupuestos en espera. Para empezar otro, toca "Nuevo presupuesto".', 'ok');
     flushSave(); updateWaitBadge(); renderBiz();
+    return q;
+  }
+
+  /* PDF desde la calculadora: primero lo guarda, así todo PDF que sale queda registrado con su número y versión */
+  async function calcPdf(fn) {
+    if (!calcHasWork()) { fn(); return; }
+    const q = saveQuote(null, true);
+    if (await fn() && q) {
+      if (!q.sentAt) q.sentAt = nowIso();
+      qlog(q, 'PDF generado');
+      flushSave(); renderBiz();
+      setStatus($('#status').textContent + ' Quedó guardado como ' + quoteLabel(q) + ' en Presupuestos en espera.', 'ok');
+    }
   }
 
   function updateWaitBadge() {
@@ -2096,22 +2184,31 @@ const SHOP_SEED = null;
   function quoteHTML(q, hist) {
     const s = q.snap || {};
     let tags = '';
+    if (qv(q) > 1) tags += '<span class="tag info">Versión ' + qv(q) + '</span>';
     if (hist) {
-      tags = q.status === 'aceptado' ? '<span class="tag sale">Aceptado</span>' : '<span class="tag out">Rechazado</span>';
+      const nxt = quoteById(q.replacedBy);
+      if (q.status === 'reemplazado') tags += '<span class="tag src">Reemplazado' + (nxt ? ' por v' + qv(nxt) : '') + '</span>';
+      else if (q.status === 'aceptado') tags += '<span class="tag sale">Aceptado</span>' + (nxt ? '<span class="tag src">Hay una v' + qv(nxt) + '</span>' : '');
+      else tags += '<span class="tag out">Rechazado</span>';
     } else {
       const exp = expiry(s);
-      if (exp) tags = '<span class="tag ' + (exp < startOfToday() ? 'warn">Venció el ' : 'info">Vence el ') + dmy(exp) + '</span>';
+      if (exp) tags += '<span class="tag ' + (exp < startOfToday() ? 'warn">Venció el ' : 'info">Vence el ') + dmy(exp) + '</span>';
     }
+    const ver = '<button class="btn ghost sm" type="button" data-q="version">Nueva versión</button>';
     const actions = hist
-      ? '<button class="btn ghost sm" type="button" data-q="open">Abrir</button><button class="btn ghost sm" type="button" data-q="pdf">PDF</button>' +
+      ? '<button class="btn ghost sm" type="button" data-q="open">Abrir</button><button class="btn ghost sm" type="button" data-q="pdf">PDF</button>' + ver +
         (q.status === 'rechazado' ? '<button class="btn ghost sm" type="button" data-q="back">Volver a espera</button>' : '') +
         '<button class="link" type="button" data-q="del">Borrar</button>'
       : '<button class="btn sm" type="button" data-q="accept">Aceptado</button><button class="btn ghost sm" type="button" data-q="reject">Rechazado</button>' +
         '<button class="btn ghost sm" type="button" data-q="open">Abrir</button><button class="btn ghost sm" type="button" data-q="pdf">PDF</button>' +
-        (canShareFiles ? '<button class="btn ghost sm" type="button" data-q="share">Enviar</button>' : '');
+        (canShareFiles ? '<button class="btn ghost sm" type="button" data-q="share">Enviar</button>' : '') + ver;
+    const when = ['guardado el ' + isoToLocal(q.savedAt), q.sentAt ? 'PDF el ' + isoToLocal(q.sentAt) : '',
+      q.decidedAt && q.status !== 'espera' && q.status !== 'reemplazado' ? q.status + ' el ' + isoToLocal(q.decidedAt) : '',
+      q.replacedAt ? 'reemplazado el ' + isoToLocal(q.replacedAt) : ''].filter(Boolean).join(' · ');
     return '<div class="item" data-quote="' + esc(q.id) + '">' +
       '<div class="item-head"><span class="item-title">' + esc(s.client || 'Sin cliente') + '</span><span class="item-amount">' + esc(moneyIn(q.currency, q.total, s.round)) + '</span></div>' +
-      '<div class="item-meta">' + esc([s.number, s.project, (s.markup !== undefined || s.margin !== undefined) ? priceLabel(markupOf(s)) : '', 'guardado el ' + isoToLocal(q.savedAt)].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="item-meta">' + esc([quoteLabel(q), s.project, (s.markup !== undefined || s.margin !== undefined) ? priceLabel(markupOf(s)) : ''].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="item-meta">' + esc(when) + '</div>' +
       (tags ? '<div class="item-tags">' + tags + '</div>' : '') +
       '<div class="item-actions">' + actions + '</div></div>';
   }
@@ -2131,35 +2228,73 @@ const SHOP_SEED = null;
     const cur = JSON.stringify(snapshot());
     return state.quotes.some(function (q) { return JSON.stringify(q.snap) === cur; });
   }
-  function openQuote(q, btn) {
-    if (calcHasWork() && !calcIsSaved() && !confirmTwice(btn, 'Toca de nuevo: reemplaza la calculadora')) return;
+  function loadQuote(q, btn) {
+    if (calcHasWork() && !calcIsSaved() && !confirmTwice(btn, 'Toca de nuevo: reemplaza la calculadora')) return false;
     const s = clone(q.snap) || {};
     QUOTE_KEYS.forEach(function (k) { if (KEEP_GLOBAL.indexOf(k) < 0 && s[k] !== undefined) state[k] = s[k]; });
+    state.version = qv(q);
+    state.prevQuoteId = '';
     if (s.markup !== undefined || s.margin !== undefined) { state.markup = markupOf(s); state.margin = state.markup - 100; }
     (s.materials || []).forEach(function (m) { if (!state.materials.some(function (x) { return x.id === m.id; })) state.materials.push(m); });
     if (!Array.isArray(state.lines) || !state.lines.length) state.lines = [blankLine()];
+    return true;
+  }
+  function showCalc() {
     syncFields(); renderPrinter(); renderMaterials(); renderLines(); update();
     showTab('calculadora');
     window.scrollTo(0, 0);
+  }
+  function openQuote(q, btn) {
+    if (!loadQuote(q, btn)) return;
+    showCalc();
+    const s = q.snap || {};
     const now = calcTotals(state).total;
     if (Math.abs(now - num(q.total)) >= 0.5) {
       setStatus('Con los precios de hoy el total es ' + money(state, now) + '; cuando lo guardaste era ' + moneyIn(q.currency, q.total, s.round) + '.', 'err');
+    } else if (q.status === 'espera' && !q.sentAt) {
+      setStatus('Abriste ' + quoteLabel(q) + '. Si lo cambias, toca "Guardar en espera" para actualizarlo.', 'ok');
     } else {
-      setStatus('Abriste el presupuesto ' + (state.number || '') + '. Si lo cambias, toca "Guardar en espera" para actualizarlo.', 'ok');
+      setStatus('Abriste ' + quoteLabel(q) + '. Si lo cambias y lo guardas, queda como una versión nueva.', 'ok');
     }
+  }
+  /* Nueva versión: copia el presupuesto a la calculadora con el mismo número y la versión siguiente */
+  function newVersion(q, btn) {
+    if (!loadQuote(q, btn)) return;
+    state.version = maxVersion(q.snap.number) + 1;
+    state.prevQuoteId = q.id;
+    state.date = today();
+    showCalc();
+    setStatus('Estás armando la versión ' + state.version + ' de ' + (q.snap.number || '') + '. Cambia lo que haga falta y toca "Guardar en espera"; la versión anterior queda en el historial.', 'ok');
   }
 
   function jobFromQuote(q) {
     const s = q.snap || {};
     return {
-      id: uid(), quoteId: q.id, number: s.number || '', client: s.client || '',
+      id: uid(), quoteId: q.id, number: s.number || '', version: qv(q), client: s.client || '',
       desc: s.project || (s.lines && s.lines[0] && s.lines[0].desc) || 'Trabajo',
-      items: (s.lines || []).map(function (l) {
-        return { desc: l.desc || '', brand: l.brand, fil: l.fil, color: l.color || '', g: num(l.g), qty: Math.max(1, Math.round(num(l.qty)) || 1), label: filLabel(l.brand, l.fil, l.color, s.materials) };
-      }),
+      items: itemsOf(s),
       fail: num(s.fail), total: q.total, currency: q.currency, round: !!s.round,
-      due: '', status: 'hacer', pay: 'sin', deduct: true, deducted: false, log: [], createdAt: nowIso(), doneAt: ''
+      due: '', status: 'hacer', pay: 'sin', deduct: true, deducted: false, log: [], createdAt: nowIso(), doneAt: '',
+      events: [{ id: uid(), type: 'aceptado', date: today(), at: nowIso(), note: qv(q) > 1 ? 'Versión ' + qv(q) : '' }]
     };
+  }
+  function itemsOf(s) {
+    return (s.lines || []).map(function (l) {
+      return { desc: l.desc || '', brand: l.brand, fil: l.fil, color: l.color || '', g: num(l.g), qty: Math.max(1, Math.round(num(l.qty)) || 1), label: filLabel(l.brand, l.fil, l.color, s.materials) };
+    });
+  }
+  /* Trabajo ya creado a partir de una versión anterior de este presupuesto */
+  function jobOfChain(q) {
+    const seen = {};
+    let p = quoteById(q.prevId);
+    while (p && !seen[p.id]) {
+      seen[p.id] = 1;
+      const pid = p.id;
+      const j = state.jobs.find(function (x) { return x.quoteId === pid; });
+      if (j) return { job: j, quote: p };
+      p = quoteById(p.prevId);
+    }
+    return null;
   }
 
   $('#sec-espera').addEventListener('click', function (e) {
@@ -2168,18 +2303,35 @@ const SHOP_SEED = null;
     const q = state.quotes.find(function (x) { return x.id === b.closest('[data-quote]').dataset.quote; });
     if (!q) return;
     const act = b.dataset.q;
-    if (act === 'pdf') { exportPdf(quoteSource(q), quoteSay); return; }
-    if (act === 'share') { sharePdf(quoteSource(q), quoteSay); return; }
+    if (act === 'pdf' || act === 'share') {
+      (act === 'pdf' ? exportPdf(quoteSource(q), quoteSay) : sharePdf(quoteSource(q), quoteSay)).then(function (ok) {
+        if (ok && q.status === 'espera' && !q.sentAt) { q.sentAt = nowIso(); qlog(q, 'PDF generado'); flushSave(); renderQuotes(); }
+      });
+      return;
+    }
     if (act === 'open') { openQuote(q, b); return; }
+    if (act === 'version') { newVersion(q, b); return; }
     if (act === 'accept') {
-      q.status = 'aceptado'; q.decidedAt = nowIso();
-      state.jobs.unshift(jobFromQuote(q));
-      quoteSay('Aceptado: pasó a Trabajos por realizar.', 'ok');
+      q.status = 'aceptado'; q.decidedAt = nowIso(); qlog(q, 'Aceptado');
+      const old = jobOfChain(q);
+      if (old) {
+        const j = old.job, s = q.snap || {};
+        ensureEvents(j);
+        j.quoteId = q.id; j.number = s.number || j.number; j.version = qv(q);
+        j.items = itemsOf(s); j.fail = num(s.fail); j.total = q.total; j.currency = q.currency; j.round = !!s.round;
+        addEv(j, { type: 'version', note: 'Pasó a la versión ' + qv(q) + ' (' + moneyIn(q.currency, q.total, s.round) + ')' });
+        if (old.quote.status === 'aceptado') { old.quote.status = 'reemplazado'; old.quote.replacedAt = nowIso(); }
+        refreshPay(j);
+        quoteSay('Aceptada la versión ' + qv(q) + ': se actualizó el trabajo que ya tenías.', 'ok');
+      } else {
+        state.jobs.unshift(jobFromQuote(q));
+        quoteSay('Aceptado: pasó a Trabajos por realizar.', 'ok');
+      }
     } else if (act === 'reject') {
-      q.status = 'rechazado'; q.decidedAt = nowIso();
+      q.status = 'rechazado'; q.decidedAt = nowIso(); qlog(q, 'Rechazado');
       quoteSay('Marcado como rechazado. Queda en el historial.', 'ok');
     } else if (act === 'back') {
-      q.status = 'espera';
+      q.status = 'espera'; qlog(q, 'Volvió a espera');
       quoteSay('Volvió a Presupuestos en espera.', 'ok');
     } else if (act === 'del') {
       if (!confirmTwice(b, 'Toca de nuevo para borrar')) return;
@@ -2211,8 +2363,83 @@ const SHOP_SEED = null;
     });
     j.log = []; j.deducted = false;
   }
+  /* ---- Registro de cada trabajo: aceptado, estados, pagos y notas, con fecha editable ---- */
+  const PAY_METHODS = ['Efectivo', 'Transferencia', 'Mercado Pago', 'Otro'];
+  const EV_LABEL = { aceptado: 'Aceptado', creado: 'Trabajo agregado', version: 'Cambio de versión', nota: 'Nota' };
+  function dayOf(iso) { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  /* Trabajos de antes del registro: se arma con lo que ya se sabía (sin guardar nada hasta que se toque) */
+  function derivedEvents(j) {
+    const out = [];
+    if (j.createdAt) out.push({ id: 'd1', type: j.quoteId ? 'aceptado' : 'creado', date: dayOf(j.createdAt), at: j.createdAt });
+    if (isDone(j.status) && j.doneAt) out.push({ id: 'd2', type: 'estado', status: j.status, date: dayOf(j.doneAt), at: j.doneAt });
+    if (j.pay === 'pagado') out.push({ id: 'd3', type: 'pago', amount: num(j.total), method: '', date: '', at: j.doneAt || j.createdAt || '' });
+    else if (j.pay === 'sena') out.push({ id: 'd3', type: 'cobro', pay: 'sena', date: '', at: j.createdAt || '' });
+    return out;
+  }
+  function jobEvents(j) { return Array.isArray(j.events) ? j.events : derivedEvents(j); }
+  function ensureEvents(j) {
+    if (Array.isArray(j.events)) return;
+    j.events = derivedEvents(j).map(function (ev) { return Object.assign({}, ev, { id: uid() }); });
+  }
+  function addEv(j, ev) {
+    ensureEvents(j);
+    const e = Object.assign({ id: uid(), date: today(), at: nowIso(), note: '' }, ev);
+    j.events.push(e);
+    return e;
+  }
+  function paidSum(j) { return jobEvents(j).reduce(function (a, ev) { return a + (ev.type === 'pago' ? num(ev.amount) : 0); }, 0); }
+  function hasPayments(j) { return jobEvents(j).some(function (ev) { return ev.type === 'pago' && num(ev.amount) > 0; }); }
+  /* Con pagos anotados, el estado de pago sale de lo cobrado */
+  function refreshPay(j) {
+    if (!hasPayments(j)) return;
+    const paid = paidSum(j);
+    j.pay = paid >= num(j.total) - 0.5 ? 'pagado' : 'sena';
+  }
+  function evText(j, ev) {
+    if (ev.type === 'estado') { const st = JOB_STATES.find(function (x) { return x[0] === ev.status; }); return st ? st[1] : 'Cambio de estado'; }
+    if (ev.type === 'cobro') { const p = PAY_STATES.find(function (x) { return x[0] === ev.pay; }); return 'Marcado: ' + (p ? p[1] : ''); }
+    if (ev.type === 'pago') return 'Pago' + (num(ev.amount) ? ' de ' + moneyIn(j.currency, ev.amount, j.round) : '');
+    return EV_LABEL[ev.type] || 'Registro';
+  }
+  function sortedEvents(j) {
+    return jobEvents(j).slice().sort(function (a, b) {
+      return (a.date || '9999').localeCompare(b.date || '9999') || String(a.at || '').localeCompare(String(b.at || ''));
+    });
+  }
+  function evHTML(j, ev) {
+    const pay = ev.type === 'pago';
+    return '<div class="ev" data-ev="' + esc(ev.id) + '">' +
+      '<input type="date" data-e="date" value="' + esc(ev.date || '') + '" aria-label="Fecha">' +
+      '<span class="ev-text">' + esc(evText(j, ev)) + (ev.date ? '' : ' <span class="tag warn">sin fecha</span>') + '</span>' +
+      (pay ? '<input type="number" inputmode="decimal" min="0" step="any" data-e="amount" value="' + esc(val(ev.amount)) + '" placeholder="Monto" aria-label="Monto">' +
+        '<select data-e="method" aria-label="Medio de pago"><option value="">Medio de pago</option>' + PAY_METHODS.map(function (m) { return '<option' + (ev.method === m ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>' : '') +
+      '<input type="text" data-e="note" value="' + esc(ev.note || '') + '" placeholder="Nota" aria-label="Nota">' +
+      '<button class="link" type="button" data-e="del">Quitar</button></div>';
+  }
+  const openReg = {};
+  function regHTML(j) {
+    const evs = sortedEvents(j);
+    const paid = paidSum(j), total = num(j.total);
+    return '<details class="changes reg"' + (openReg[j.id] ? ' open' : '') + ' data-reg><summary>Registro: fechas y pagos</summary>' +
+      '<div class="ev-list">' + (evs.length ? evs.map(function (ev) { return evHTML(j, ev); }).join('') : '<div class="empty">Sin registros todavía.</div>') + '</div>' +
+      '<div class="ev-add">' +
+        '<label class="field"><span>Fecha</span><input type="date" data-n="date" value="' + today() + '"></label>' +
+        '<label class="field"><span>Monto</span><input type="number" inputmode="decimal" min="0" step="any" data-n="amount" placeholder="' + esc(String(Math.max(0, Math.round((total - paid) * 100) / 100))) + '"></label>' +
+        '<label class="field"><span>Medio</span><select data-n="method"><option value="">—</option>' + PAY_METHODS.map(function (m) { return '<option>' + m + '</option>'; }).join('') + '</select></label>' +
+        '<label class="field"><span>Nota</span><input type="text" data-n="note" placeholder="Ej: seña por WhatsApp"></label>' +
+      '</div>' +
+      '<div class="item-actions"><button class="btn sm" type="button" data-j="addpay">Registrar pago</button><button class="btn ghost sm" type="button" data-j="addnote">Agregar solo la nota</button></div>' +
+      '</details>';
+  }
+  function payLine(j) {
+    if (!hasPayments(j)) return '';
+    const paid = paidSum(j), rest = num(j.total) - paid;
+    return 'Cobrado ' + moneyIn(j.currency, paid, j.round) + (rest > 0.5 ? ' · falta ' + moneyIn(j.currency, rest, j.round) : '');
+  }
+
   function setJobStatus(j, st) {
     const was = isDone(j.status), now = isDone(st);
+    if (st !== j.status) addEv(j, { type: 'estado', status: st });
     j.status = st;
     if (now && !was) {
       j.doneAt = nowIso();
@@ -2221,6 +2448,14 @@ const SHOP_SEED = null;
       j.doneAt = '';
       if (j.deducted) restoreStock(j);
     }
+  }
+  function setJobPay(j, p) {
+    if (p === j.pay) return;
+    const rest = num(j.total) - paidSum(j);
+    if (p === 'pagado' && rest > 0.5) addEv(j, { type: 'pago', amount: Math.round(rest * 100) / 100, method: '' });
+    else addEv(j, { type: 'cobro', pay: p });
+    j.pay = p;
+    openReg[j.id] = true;
   }
   function opts(list, cur) {
     return list.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
@@ -2234,13 +2469,16 @@ const SHOP_SEED = null;
     if (isLate(j)) tags += '<span class="tag warn">Atrasado</span>';
     if (j.pay === 'pagado') tags += '<span class="tag sale">Pagado</span>';
     else if (j.pay === 'sena') tags += '<span class="tag info">Con seña</span>';
+    if (Math.round(num(j.version)) > 1) tags += '<span class="tag info">Versión ' + Math.round(num(j.version)) + '</span>';
     const log = (j.log || []).length ? '<div class="item-meta">' + esc(j.log.map(function (x) {
       if (x.missing) return 'No tenías en stock ' + x.label;
       return 'Se descontaron ' + Math.round(x.g) + ' g de ' + x.label + (x.short > 0.5 ? ' (faltaron ' + Math.round(x.short) + ' g)' : '');
     }).join('. ')) + '.</div>' : '';
+    const pl = payLine(j);
     return '<div class="item" data-job="' + esc(j.id) + '">' +
       '<div class="item-head"><span class="item-title">' + esc(j.client || 'Sin cliente') + '</span><span class="item-amount">' + esc(moneyIn(j.currency, j.total, j.round)) + '</span></div>' +
       '<div class="item-meta">' + esc([j.desc, j.number, done && j.doneAt ? 'terminado el ' + isoToLocal(j.doneAt) : ''].filter(Boolean).join(' · ')) + '</div>' +
+      (pl ? '<div class="item-meta">' + esc(pl) + '</div>' : '') +
       items + (tags ? '<div class="item-tags">' + tags + '</div>' : '') +
       '<div class="item-grid">' +
         '<label class="field"><span>Estado</span><select data-j="status">' + opts(JOB_STATES, j.status) + '</select></label>' +
@@ -2248,7 +2486,7 @@ const SHOP_SEED = null;
         '<label class="field"><span>Entrega</span><input type="date" data-j="due" value="' + esc(j.due) + '"></label>' +
       '</div>' +
       ((j.items || []).length && !done ? '<label class="check"><input type="checkbox" data-j="deduct"' + (j.deduct ? ' checked' : '') + '> Descontar el filamento del stock al terminarlo</label>' : '') +
-      log +
+      log + regHTML(j) +
       '<div class="item-actions"><button class="link" type="button" data-j="del">Borrar trabajo</button></div></div>';
   }
   function renderJobs() {
@@ -2264,22 +2502,77 @@ const SHOP_SEED = null;
     const id = el.closest('[data-job]').dataset.job;
     return state.jobs.find(function (j) { return j.id === id; });
   }
+  /* Cambio en un renglón del registro: si el trabajo era de antes, primero se guarda su registro */
+  function evOf(j, el) {
+    const row = el.closest('[data-ev]');
+    if (!row) return null;
+    const derived = !Array.isArray(j.events);
+    const idx = derived ? jobEvents(j).findIndex(function (x) { return x.id === row.dataset.ev; }) : -1;
+    ensureEvents(j);
+    return derived ? j.events[idx] : j.events.find(function (x) { return x.id === row.dataset.ev; });
+  }
+  $('#sec-trabajos').addEventListener('toggle', function (e) {
+    const d = e.target;
+    if (!d.matches || !d.matches('[data-reg]')) return;
+    const j = jobOf(d);
+    if (j) openReg[j.id] = d.open;
+  }, true);
   $('#sec-trabajos').addEventListener('change', function (e) {
+    const j0 = e.target.closest('[data-job]') ? jobOf(e.target) : null;
+    if (!j0) return;
+    const ek = e.target.dataset.e;
+    if (ek) {
+      const ev = evOf(j0, e.target);
+      if (!ev) return;
+      if (ek === 'date') ev.date = e.target.value;
+      else if (ek === 'amount') { ev.amount = num(e.target.value); refreshPay(j0); }
+      else if (ek === 'method') ev.method = e.target.value;
+      else if (ek === 'note') ev.note = e.target.value.trim().slice(0, 300);
+      openReg[j0.id] = true;
+      flushSave(); renderJobs(); renderStats();
+      return;
+    }
     const k = e.target.dataset.j;
     if (!k) return;
-    const j = jobOf(e.target);
-    if (!j) return;
+    const j = j0;
     if (k === 'status') { setJobStatus(j, e.target.value); renderJobs(); renderFstock(); update(); }
-    else if (k === 'pay') { j.pay = e.target.value; renderJobs(); }
+    else if (k === 'pay') { setJobPay(j, e.target.value); renderJobs(); }
     else if (k === 'due') { j.due = e.target.value; renderJobs(); }
     else if (k === 'deduct') { j.deduct = e.target.checked; }
     renderStats(); flushSave();
   });
   $('#sec-trabajos').addEventListener('click', function (e) {
-    const b = e.target.closest('[data-j="del"]');
+    const b = e.target.closest('[data-j="del"], [data-j="addpay"], [data-j="addnote"], [data-e="del"]');
     if (!b) return;
-    if (!confirmTwice(b, 'Toca de nuevo para borrar')) return;
     const j = jobOf(b);
+    if (!j) return;
+    if (b.dataset.e === 'del') {
+      if (!confirmTwice(b, 'Toca de nuevo')) return;
+      const ev = evOf(j, b);
+      j.events = j.events.filter(function (x) { return x !== ev; });
+      refreshPay(j);
+      openReg[j.id] = true;
+      flushSave(); renderJobs(); renderStats();
+      return;
+    }
+    if (b.dataset.j === 'addpay' || b.dataset.j === 'addnote') {
+      const box = b.closest('[data-reg]');
+      const v = function (n) { return box.querySelector('[data-n="' + n + '"]').value; };
+      const date = v('date') || today(), note = v('note').trim().slice(0, 300);
+      if (b.dataset.j === 'addpay') {
+        const amount = num(v('amount')) || Math.max(0, Math.round((num(j.total) - paidSum(j)) * 100) / 100);
+        if (!(amount > 0)) { box.querySelector('[data-n="amount"]').focus(); return; }
+        addEv(j, { type: 'pago', date: date, amount: amount, method: v('method'), note: note });
+        refreshPay(j);
+      } else {
+        if (!note) { box.querySelector('[data-n="note"]').focus(); return; }
+        addEv(j, { type: 'nota', date: date, note: note });
+      }
+      openReg[j.id] = true;
+      flushSave(); renderJobs(); renderStats();
+      return;
+    }
+    if (!confirmTwice(b, 'Toca de nuevo para borrar')) return;
     state.jobs = state.jobs.filter(function (x) { return x !== j; });
     flushSave(); renderJobs(); renderStats();
   });
@@ -2289,11 +2582,41 @@ const SHOP_SEED = null;
     state.jobs.unshift({
       id: uid(), quoteId: '', number: '', client: client, desc: desc, items: [], fail: 0,
       total: num($('#nj-total').value), currency: state.currency, round: !!state.round,
-      due: $('#nj-due').value, status: 'hacer', pay: 'sin', deduct: false, deducted: false, log: [], createdAt: nowIso(), doneAt: ''
+      due: $('#nj-due').value, status: 'hacer', pay: 'sin', deduct: false, deducted: false, log: [], createdAt: nowIso(), doneAt: '',
+      events: [{ id: uid(), type: 'creado', date: today(), at: nowIso(), note: '' }]
     });
     ['#nj-client', '#nj-desc', '#nj-due', '#nj-total'].forEach(function (s) { $(s).value = ''; });
     $('#job-add-box').open = false;
     flushSave(); renderJobs(); renderStats();
+  });
+
+  /* Registro completo en una planilla (CSV que abre Excel o Google Sheets) */
+  function csvCell(v) { const t = String(v == null ? '' : v); return /[";\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }
+  function dmyStr(d) { const p = String(d || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+  function lastDate(j, test) {
+    return jobEvents(j).filter(test).map(function (ev) { return ev.date; }).filter(Boolean).sort().pop() || '';
+  }
+  $('#jobs-csv').addEventListener('click', async function () {
+    const say = sayIn('#jobs-msg');
+    const head = ['Número', 'Versión', 'Cliente', 'Trabajo', 'Total', 'Moneda', 'Aceptado', 'Terminado', 'Entregado', 'Último pago', 'Cobrado', 'Falta', 'Medio de pago', 'Estado', 'Pago', 'Notas'];
+    const rows = state.jobs.slice().sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); }).map(function (j) {
+      const evs = jobEvents(j);
+      const paid = hasPayments(j) ? paidSum(j) : (j.pay === 'pagado' ? num(j.total) : 0);
+      const st = JOB_STATES.find(function (x) { return x[0] === j.status; });
+      const pp = PAY_STATES.find(function (x) { return x[0] === j.pay; });
+      const methods = evs.filter(function (ev) { return ev.type === 'pago' && ev.method; }).map(function (ev) { return ev.method; });
+      return [j.number, Math.round(num(j.version)) || 1, j.client, j.desc, num(j.total), j.currency,
+        dmyStr(lastDate(j, function (ev) { return ev.type === 'aceptado' || ev.type === 'creado'; })),
+        dmyStr(lastDate(j, function (ev) { return ev.type === 'estado' && ev.status === 'terminado'; })),
+        dmyStr(lastDate(j, function (ev) { return ev.type === 'estado' && ev.status === 'entregado'; })),
+        dmyStr(lastDate(j, function (ev) { return ev.type === 'pago'; })),
+        Math.round(paid * 100) / 100, Math.max(0, Math.round((num(j.total) - paid) * 100) / 100),
+        methods.filter(function (m, i) { return methods.indexOf(m) === i; }).join(', '),
+        st ? st[1] : j.status, pp ? pp[1] : j.pay,
+        evs.filter(function (ev) { return ev.note; }).map(function (ev) { return ev.note; }).join(' | ')];
+    });
+    const csv = '﻿' + [head].concat(rows).map(function (r) { return r.map(csvCell).join(';'); }).join('\r\n');
+    if (await saveFile('Registro-de-trabajos-' + today() + '.csv', csv, 'text/csv', say)) say('Registro descargado.', 'ok');
   });
 
   /* ---- Stock de filamentos ---- */
